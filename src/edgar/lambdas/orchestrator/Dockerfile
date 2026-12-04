@@ -10,12 +10,11 @@ RUN pip install --no-cache-dir \
     "fastapi>=0.122.0" \
     "uvicorn>=0.38.0"
 
-COPY src /app/src
+COPY orchestrator.py .
 
 ENV AWS_LWA_INVOKE_MODE=response_stream \
-    PORT=8080 \
-    PYTHONPATH=/app/src
+    PORT=8080
 
 EXPOSE 8080
 
-CMD ["uvicorn", "edgar.orchestrator.orchestrator:app", "--host", "0.0.0.0", "--port", "8080"]
+CMD ["uvicorn", "orchestrator:app", "--host", "0.0.0.0", "--port", "8080"]

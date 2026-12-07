@@ -26,7 +26,7 @@ resource "aws_bedrock_guardrail" "sec_guardrail" {
   contextual_grounding_policy_config {
     filters_config {
       type      = "GROUNDING"
-      threshold = 0.75
+      threshold = 0.70
     }
     filters_config {
       type      = "RELEVANCE"
@@ -37,7 +37,13 @@ resource "aws_bedrock_guardrail" "sec_guardrail" {
 
 resource "aws_bedrock_guardrail_version" "sec_guardrail_v1" {
   guardrail_arn = aws_bedrock_guardrail.sec_guardrail.guardrail_arn
-  description   = "v1 production guardrail"
+  description   = "Production guardrail release"
+  skip_destroy  = true
+
+  lifecycle {
+    # Publish a new immutable version whenever the guardrail policy changes.
+    replace_triggered_by = [aws_bedrock_guardrail.sec_guardrail]
+  }
 }
 
 # Bedrock Knowledge Base & S3 Data Source

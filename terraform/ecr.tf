@@ -24,6 +24,8 @@ resource "aws_ecr_repository" "agentcore" {
   image_scanning_configuration {
     scan_on_push = true
   }
+
+  force_delete = true
 }
 
 # Keep ECR storage clean by retaining only the latest 3 images

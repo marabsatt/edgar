@@ -158,6 +158,11 @@ resource "opensearch_index" "sec_filings" {
     }
   })
 
+  lifecycle {
+    # Bedrock adds metadata fields as it ingests documents into this index.
+    ignore_changes = [mappings]
+  }
+
   depends_on = [
     aws_opensearchserverless_collection.vectors,
     aws_opensearchserverless_access_policy.data

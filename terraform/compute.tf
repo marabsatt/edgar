@@ -7,7 +7,11 @@ resource "aws_lambda_function" "sec_tool" {
   image_uri     = "${aws_ecr_repository.sec_tool.repository_url}:${var.sec_tool_image_tag}"
   architectures = [var.lambda_architecture]
   timeout       = 90   # Allows time to fetch SEC HTML, convert to PDF, and upload to S3
-  memory_size   = 1024 # Helps HTML-to-PDF rendering run fast
+  memory_size   = 2048 # Chromium needs headroom while printing long filings
+
+  ephemeral_storage {
+    size = 2048 # Browser profile and rendered filing live under /tmp
+  }
 
   environment {
     variables = {
@@ -86,7 +90,8 @@ resource "aws_lambda_function" "orchestrator" {
 
   environment {
     variables = {
-      AGENTCORE_RUNTIME_ARN = awscc_bedrockagentcore_runtime.edgar_assistant.agent_runtime_arn
+      AGENTCORE_RUNTIME_ARN      = awscc_bedrockagentcore_runtime.edgar_assistant.agent_runtime_arn
+      AGENTCORE_SESSION_REVISION = "${var.agentcore_image_tag}-${aws_bedrock_guardrail_version.sec_guardrail_v1.version}"
     }
   }
 

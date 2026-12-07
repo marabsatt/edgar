@@ -85,6 +85,13 @@ def resolve_session_id(body_session_id: str | None, header_session_id: str | Non
     return session_id
 
 
+def runtime_session_id(session_id: str) -> str:
+    # A new runtime or guardrail release needs a fresh AgentCore microVM. Keep
+    # the client-facing session ID stable for follow-up requests in that release.
+    revision = os.environ.get("AGENTCORE_SESSION_REVISION", "1")
+    return hashlib.sha256(f"{revision}:{session_id}".encode()).hexdigest()
+
+
 def iter_completion_chunks(completion) -> Iterator[str]:
     """Unwrap the runtime's JSON SSE frames into the public plain-text stream."""
     try:
@@ -95,10 +102,16 @@ def iter_completion_chunks(completion) -> Iterator[str]:
             if event.get("done"):
                 return
             if "error" in event:
-                raise RuntimeError("AgentCore failed during generation")
+                LOGGER.error("AgentCore failed during generation: %s", event["error"])
+                yield "Research request failed. Please try again."
+                return
             if "text" in event:
                 yield event["text"]
-        raise RuntimeError("AgentCore response ended before completion")
+        LOGGER.error("AgentCore response ended before completion")
+        yield "Research stream ended unexpectedly. Please try again."
+    except Exception:
+        LOGGER.exception("Unable to read AgentCore response stream")
+        yield "Research stream ended unexpectedly. Please try again."
     finally:
         completion.close()
 
@@ -124,7 +137,7 @@ def invoke_agent(
     try:
         response = get_bedrock_client().invoke_agent_runtime(
             agentRuntimeArn=runtime_arn,
-            runtimeSessionId=hashlib.sha256(session_id.encode()).hexdigest(),
+            runtimeSessionId=runtime_session_id(session_id),
             contentType="application/json",
             accept="text/event-stream",
             payload=json.dumps({

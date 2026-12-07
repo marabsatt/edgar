@@ -2,13 +2,15 @@ FROM public.ecr.aws/lambda/python:3.13 AS lambda-base
 FROM python:3.13-slim-bookworm
 
 WORKDIR /var/task
-ENV PLAYWRIGHT_BROWSERS_PATH=/opt/playwright
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/playwright \
+    HOME=/tmp \
+    XDG_CACHE_HOME=/tmp/.cache
 
 COPY requirements.txt .
 RUN python -m pip install --no-cache-dir -r requirements.txt \
     && python -m pip install --no-cache-dir awslambdaric
 
-# Playwright's bundled Node executable needs libatomic on arm64.
+# Keep the browser executable read-only; Chromium writes its profile under /tmp.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends libatomic1 \
     && python -m playwright install --with-deps --only-shell chromium \

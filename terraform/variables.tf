@@ -28,17 +28,17 @@ variable "lambda_architecture" {
 variable "sec_tool_image_tag" {
   description = "Published ECR image tag for the SEC Tool Lambda"
   type        = string
-  default     = "latest"
+  default     = "sec-layout-nozygote-20261207"
 }
 
 variable "orchestrator_image_tag" {
   description = "Published ECR image tag for the Orchestrator Lambda"
   type        = string
-  default     = "agentcore-v1"
+  default     = "orchestrator-session-rotation-20261207"
 }
 
 variable "agentcore_image_tag" {
   description = "Published ARM64 ECR image tag for the AgentCore Runtime"
   type        = string
-  default     = "agentcore-v1"
+  default     = "agentcore-focused-retrieval-20261207"
 }

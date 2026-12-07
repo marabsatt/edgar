@@ -14,6 +14,7 @@ tag configured in Terraform.
 ```sh
 terraform -chdir=terraform init
 terraform -chdir=terraform apply -target=aws_ecr_repository.agentcore
+python3 scripts/ecr/publish_sec_tool.py --tag sec-layout-nozygote-20261207
 python3 scripts/ecr/publish_agentcore.py --tag agentcore-v1
 python3 scripts/ecr/publish_orchestrator.py --tag agentcore-v1
 terraform -chdir=terraform plan \
@@ -22,9 +23,12 @@ terraform -chdir=terraform plan \
 
 After reviewing it, run `terraform -chdir=terraform apply .terraform/agentcore.tfplan`
 to reuse the selected tags. The AgentCore and orchestrator defaults are
-`agentcore-v1`, the tags published above. Set both image tag variables to a new
-tag for each deployment so Terraform detects the update. AgentCore uses an ARM64 image. The
-orchestrator image must match the configured Lambda architecture.
+`agentcore-v1`, the tags published above. Set each image tag variable to a new
+tag for each deployment so Terraform detects the update. The SEC tool defaults
+to `sec-layout-nozygote-20261207`, which uses SEC submissions to select Form 10-K and
+prints the source HTML with its layout and images to a PDF. AgentCore uses
+an ARM64 image. The orchestrator image must match the configured Lambda
+architecture.
 
 For CloudFront OAC, include the SHA-256 hash of the exact POST body.
 

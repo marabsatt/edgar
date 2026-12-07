@@ -1,13 +1,16 @@
+import hashlib
+import json
 import logging
 import os
 import re
 import uuid
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator
 from functools import lru_cache
-from typing import Annotated, Any
+from typing import Annotated
 
 import boto3
 from botocore.exceptions import BotoCoreError, ClientError
+from botocore.config import Config
 from fastapi import FastAPI, Header, HTTPException, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -16,7 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 LOGGER = logging.getLogger(__name__)
 SESSION_ID_PATTERN = re.compile(r"^[0-9A-Za-z._:-]{2,100}$")
 
-app = FastAPI(title="EDGAR Bedrock Agent Orchestrator")
+app = FastAPI(title="EDGAR AgentCore Orchestrator")
 
 
 class PromptRequest(BaseModel):
@@ -50,22 +53,18 @@ def get_bedrock_client():
     """
     Reuse the Bedrock Agent Runtime client across warm invocations.
     """
-    return boto3.client("bedrock-agent-runtime")
+    return boto3.client("bedrock-agentcore", config=Config(read_timeout=160))
 
 
-def get_agent_configuration() -> tuple[str, str]:
-    agent_id = os.environ.get("BEDROCK_AGENT_ID")
-    agent_alias_id = os.environ.get("BEDROCK_AGENT_ALIAS_ID")
-
-    if not agent_id or not agent_alias_id:
+def get_runtime_arn() -> str:
+    runtime_arn = os.environ.get("AGENTCORE_RUNTIME_ARN")
+    if not runtime_arn:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=(
-                "BEDROCK_AGENT_ID and BEDROCK_AGENT_ALIAS_ID must be configured"
-            ),
+            detail="AGENTCORE_RUNTIME_ARN must be configured",
         )
 
-    return agent_id, agent_alias_id
+    return runtime_arn
 
 
 def resolve_session_id(body_session_id: str | None, header_session_id: str | None) -> str:
@@ -86,22 +85,22 @@ def resolve_session_id(body_session_id: str | None, header_session_id: str | Non
     return session_id
 
 
-def iter_completion_chunks(completion: Iterator[Mapping[str, Any]]) -> Iterator[bytes]:
-    """
-    Yield only text chunks from the Bedrock Agent event stream.
-    """
+def iter_completion_chunks(completion) -> Iterator[str]:
+    """Unwrap the runtime's JSON SSE frames into the public plain-text stream."""
     try:
-        for event in completion:
-            chunk = event.get("chunk")
-            if chunk and chunk.get("bytes"):
-                yield chunk["bytes"]
-    except (BotoCoreError, ClientError):
-        LOGGER.exception("Bedrock event stream failed")
-        raise
+        for line in completion.iter_lines(chunk_size=1):
+            if not line.startswith(b"data:"):
+                continue
+            event = json.loads(line[5:])
+            if event.get("done"):
+                return
+            if "error" in event:
+                raise RuntimeError("AgentCore failed during generation")
+            if "text" in event:
+                yield event["text"]
+        raise RuntimeError("AgentCore response ended before completion")
     finally:
-        close = getattr(completion, "close", None)
-        if callable(close):
-            close()
+        completion.close()
 
 
 @app.get("/")
@@ -119,30 +118,38 @@ def invoke_agent(
 ) -> StreamingResponse:
     """
     Invoke the configured Bedrock Agent and stream its response to the client."""
-    agent_id, agent_alias_id = get_agent_configuration()
+    runtime_arn = get_runtime_arn()
     session_id = resolve_session_id(request.session_id, x_session_id)
 
     try:
-        response = get_bedrock_client().invoke_agent(
-            agentId=agent_id,
-            agentAliasId=agent_alias_id,
-            sessionId=session_id,
-            inputText=request.prompt,
-            endSession=request.end_session,
-            streamingConfigurations={"streamFinalResponse": True},
+        response = get_bedrock_client().invoke_agent_runtime(
+            agentRuntimeArn=runtime_arn,
+            runtimeSessionId=hashlib.sha256(session_id.encode()).hexdigest(),
+            contentType="application/json",
+            accept="text/event-stream",
+            payload=json.dumps({
+                "prompt": request.prompt,
+                "endSession": request.end_session,
+            }).encode(),
         )
     except (BotoCoreError, ClientError) as exc:
-        LOGGER.exception("Unable to invoke Bedrock Agent")
+        LOGGER.exception("Unable to invoke AgentCore Runtime")
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="Unable to invoke Bedrock Agent",
+            detail="Unable to invoke AgentCore Runtime",
         ) from exc
 
-    completion = response.get("completion")
-    if completion is None:
+    completion = response.get("response")
+    if (
+        completion is None
+        or response.get("statusCode", 200) != 200
+        or not response.get("contentType", "").startswith("text/event-stream")
+    ):
+        if completion is not None:
+            completion.close()
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="Bedrock Agent returned no completion stream",
+            detail="AgentCore Runtime returned an invalid stream",
         )
 
     return StreamingResponse(

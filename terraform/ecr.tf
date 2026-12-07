@@ -18,9 +18,17 @@ resource "aws_ecr_repository" "orchestrator" {
   }
 }
 
+resource "aws_ecr_repository" "agentcore" {
+  name = "${var.project_name}-agentcore"
+
+  image_scanning_configuration {
+    scan_on_push = true
+  }
+}
+
 # Keep ECR storage clean by retaining only the latest 3 images
 resource "aws_ecr_lifecycle_policy" "cleanup" {
-  for_each   = { sec_tool = aws_ecr_repository.sec_tool.name, orchestrator = aws_ecr_repository.orchestrator.name }
+  for_each   = { sec_tool = aws_ecr_repository.sec_tool.name, orchestrator = aws_ecr_repository.orchestrator.name, agentcore = aws_ecr_repository.agentcore.name }
   repository = each.value
 
   policy = jsonencode({

@@ -7,7 +7,7 @@ resource "aws_iam_role" "bedrock_logging" {
     Version = "2012-10-17"
     Statement = [{
       Effect    = "Allow"
-      Principal = { Service = "https://amazonaws.com" }
+      Principal = { Service = "bedrock.amazonaws.com" }
       Action    = "sts:AssumeRole"
       Condition = {
         StringEquals = { "aws:SourceAccount" = data.aws_caller_identity.current.account_id }
@@ -39,7 +39,7 @@ resource "aws_iam_role" "bedrock_kb" {
     Version = "2012-10-17"
     Statement = [{
       Effect    = "Allow"
-      Principal = { Service = "https://amazonaws.com" }
+      Principal = { Service = "bedrock.amazonaws.com" }
       Action    = "sts:AssumeRole"
       Condition = {
         StringEquals = { "aws:SourceAccount" = data.aws_caller_identity.current.account_id }
@@ -50,7 +50,7 @@ resource "aws_iam_role" "bedrock_kb" {
 
 resource "aws_iam_role_policy" "bedrock_kb_access" {
   name = "kb-s3-aoss-model-access"
-  role = aws.iam_role.bedrock_kb
+  role = aws_iam_role.bedrock_kb.id
 
   policy = jsonencode({
     Version = "2012-10-17"
@@ -77,7 +77,7 @@ resource "aws_iam_role_policy" "bedrock_kb_access" {
   })
 }
 
-# Bedrock Agent Execution Role
+# AgentCore Runtime Execution Role
 
 resource "aws_iam_role" "bedrock_agent" {
   name = "${var.project_name}-bedrock-agent-role"
@@ -86,10 +86,11 @@ resource "aws_iam_role" "bedrock_agent" {
     Version = "2012-10-17"
     Statement = [{
       Effect    = "Allow"
-      Principal = { Service = "https://amazonaws.com" }
+      Principal = { Service = "bedrock-agentcore.amazonaws.com" }
       Action    = "sts:AssumeRole"
       Condition = {
         StringEquals = { "aws:SourceAccount" = data.aws_caller_identity.current.account_id }
+        ArnLike      = { "aws:SourceArn" = "arn:aws:bedrock-agentcore:${var.aws_region}:${data.aws_caller_identity.current.account_id}:*" }
       }
     }]
   })
@@ -103,18 +104,19 @@ resource "aws_iam_role_policy" "bedrock_agent_access" {
     Version = "2012-10-17"
     Statement = [
       {
-        Sid      = "InvokeFoundationModel"
-        Effect   = "Allow"
-        Action   = ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"]
+        Sid    = "InvokeFoundationModel"
+        Effect = "Allow"
+        Action = ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"]
         Resource = [
           "arn:aws:bedrock:${var.aws_region}:${data.aws_caller_identity.current.account_id}:inference-profile/${var.foundation_model_id}",
-          "arn:aws:bedrock:*::foundation-model/amazon.nova-pro-v1:0"
+          "arn:aws:bedrock:*::foundation-model/${replace(var.foundation_model_id, "/^(us|eu|apac|global|jp|au|ca)\\./", "")}",
+          startswith(var.foundation_model_id, "arn:") ? var.foundation_model_id : "arn:aws:bedrock:${var.aws_region}:${data.aws_caller_identity.current.account_id}:application-inference-profile/${var.foundation_model_id}"
         ]
       },
       {
         Sid      = "RetrieveFromKnowledgeBase"
         Effect   = "Allow"
-        Action   = ["bedrock:Retrieve", "bedrock:RetrieveAndGenerate"]
+        Action   = ["bedrock:Retrieve"]
         Resource = [aws_bedrockagent_knowledge_base.sec_filings.arn]
       },
       {
@@ -122,6 +124,26 @@ resource "aws_iam_role_policy" "bedrock_agent_access" {
         Effect   = "Allow"
         Action   = ["bedrock:ApplyGuardrail"]
         Resource = [aws_bedrock_guardrail.sec_guardrail.guardrail_arn]
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["lambda:InvokeFunction"]
+        Resource = [aws_lambda_function.sec_tool.arn]
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer"]
+        Resource = [aws_ecr_repository.agentcore.arn]
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["ecr:GetAuthorizationToken", "logs:DescribeLogGroups"]
+        Resource = "*"
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["logs:CreateLogGroup", "logs:DescribeLogStreams", "logs:CreateLogStream", "logs:PutLogEvents"]
+        Resource = "arn:aws:logs:${var.aws_region}:${data.aws_caller_identity.current.account_id}:log-group:/aws/bedrock-agentcore/runtimes/*"
       }
     ]
   })
@@ -135,7 +157,7 @@ data "aws_iam_policy_document" "lambda_assume" {
     actions = ["sts:AssumeRole"]
     principals {
       type        = "Service"
-      identifiers = ["https://amazonaws.com"]
+      identifiers = ["lambda.amazonaws.com"]
     }
   }
 }
@@ -204,7 +226,7 @@ resource "aws_iam_role" "orchestrator_lambda" {
 }
 
 resource "aws_iam_role_policy" "orchestrator_lambda_policy" {
-  name = "orchestrator-invoke-agent"
+  name = "orchestrator-invoke-agentcore"
   role = aws_iam_role.orchestrator_lambda.id
 
   policy = jsonencode({
@@ -216,9 +238,12 @@ resource "aws_iam_role_policy" "orchestrator_lambda_policy" {
         Resource = "${aws_cloudwatch_log_group.orchestrator.arn}:*"
       },
       {
-        Effect   = "Allow"
-        Action   = ["bedrock:InvokeAgent"]
-        Resource = [aws_bedrockagent_agent_alias.prod.agent_alias_arn]
+        Effect = "Allow"
+        Action = ["bedrock-agentcore:InvokeAgentRuntime"]
+        Resource = [
+          awscc_bedrockagentcore_runtime.edgar_assistant.agent_runtime_arn,
+          "${awscc_bedrockagentcore_runtime.edgar_assistant.agent_runtime_arn}/runtime-endpoint/DEFAULT",
+        ]
       }
     ]
   })

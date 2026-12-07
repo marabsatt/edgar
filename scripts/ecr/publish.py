@@ -11,9 +11,11 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 PLATFORMS = {"x86_64": "linux/amd64", "arm64": "linux/arm64"}
 
 
-def publish(image_directory: str, repository_suffix: str) -> int:
+def publish(
+    image_directory: str, repository_suffix: str, *, agentcore: bool = False
+) -> int:
     parser = argparse.ArgumentParser(
-        description=f"Build and publish the {repository_suffix} Lambda image.",
+        description=f"Build and publish the {repository_suffix} image.",
     )
     parser.add_argument("--project-name", default="edgar-se-rag")
     parser.add_argument(
@@ -21,9 +23,13 @@ def publish(image_directory: str, repository_suffix: str) -> int:
         default=os.getenv("AWS_REGION") or os.getenv("AWS_DEFAULT_REGION") or "us-east-1",
     )
     parser.add_argument("--profile", help="Use a named AWS CLI profile for local runs.")
-    parser.add_argument("--architecture", choices=PLATFORMS, default="x86_64")
     parser.add_argument(
-        "--tag", help="Override the default tag of Git commit SHA plus Lambda architecture."
+        "--architecture",
+        choices=("arm64",) if agentcore else tuple(PLATFORMS),
+        default="arm64" if agentcore else "x86_64",
+    )
+    parser.add_argument(
+        "--tag", help="Override the default tag of Git commit SHA plus architecture."
     )
     args = parser.parse_args()
 
@@ -32,7 +38,8 @@ def publish(image_directory: str, repository_suffix: str) -> int:
         aws.extend(["--profile", args.profile])
 
     repository_name = f"{args.project_name}-{repository_suffix}"
-    context = REPO_ROOT / "src" / "edgar" / "lambdas" / image_directory
+    source_root = REPO_ROOT / "src" / "edgar"
+    context = (source_root if agentcore else source_root / "lambdas") / image_directory
 
     try:
         tag = args.tag

@@ -20,9 +20,9 @@ resource "aws_s3_bucket_policy" "bedrock_logs" {
     Statement = [{
       Sid       = "AllowBedrockLogging"
       Effect    = "Allow"
-      Principal = { Service = "https://amazonaws.com" }
+      Principal = { Service = "bedrock.amazonaws.com" }
       Action    = "s3:PutObject"
-      Resource  = "${aws_s3_bucket.bedrock_logs.arn}/AWSLogs/${data.aws_caller_identity.current.account_id}/BedrockModelInvocationLog/*"
+      Resource  = "${aws_s3_bucket.bedrock_logs.arn}/bedrock-traces/AWSLogs/${data.aws_caller_identity.current.account_id}/BedrockModelInvocationLogs/*"
       Condition = {
         StringEquals = {
           "aws:SourceAccount" = data.aws_caller_identity.current.account_id
@@ -71,5 +71,8 @@ resource "aws_bedrock_model_invocation_logging_configuration" "main" {
     }
   }
 
-  depends_on = [aws_s3_bucket_policy.bedrock_logs]
+  depends_on = [
+    aws_s3_bucket_policy.bedrock_logs,
+    aws_iam_role_policy.bedrock_logging_cw,
+  ]
 }

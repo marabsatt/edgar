@@ -10,9 +10,9 @@ variable "aws_region" {
   default     = "us-east-1"
 }
 variable "foundation_model_id" {
-  description = "Bedrock foundation model ARN/ID used by the Bedrock Agent"
+  description = "Bedrock model or inference profile ID used by the AgentCore runtime"
   type        = string
-  default     = "amazon.nova-pro-v1:0"
+  default     = "us.amazon.nova-pro-v1:0"
 }
 variable "embedding_model_arn" {
   description = "Bedrock embedding model ARN for the Knowledge Base"
@@ -23,4 +23,22 @@ variable "lambda_architecture" {
   description = "CPU architecture matching Docker build (x86_64 or arm64)"
   type        = string
   default     = "x86_64"
+}
+
+variable "sec_tool_image_tag" {
+  description = "Published ECR image tag for the SEC Tool Lambda"
+  type        = string
+  default     = "latest"
+}
+
+variable "orchestrator_image_tag" {
+  description = "Published ECR image tag for the Orchestrator Lambda"
+  type        = string
+  default     = "agentcore-v1"
+}
+
+variable "agentcore_image_tag" {
+  description = "Published ARM64 ECR image tag for the AgentCore Runtime"
+  type        = string
+  default     = "agentcore-v1"
 }

@@ -8,9 +8,8 @@ TARGET_BUCKET=
 KNOWLEDGE_BASE_ID=
 DATA_SOURCE_ID=
 
-# Bedrock Agent Runtime
-BEDROCK_AGENT_ID=
-BEDROCK_AGENT_ALIAS_ID=
+# AgentCore Runtime
+AGENTCORE_RUNTIME_ARN=
 
 # AWS Lambda Web Adapter
 AWS_LWA_INVOKE_MODE=response_stream

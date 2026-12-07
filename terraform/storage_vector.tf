@@ -145,6 +145,7 @@ resource "opensearch_index" "sec_filings" {
           name       = "hnsw"
           engine     = "faiss"
           space_type = "l2"
+          parameters = {}
         }
       }
       "AMAZON_BEDROCK_TEXT_CHUNK" = {

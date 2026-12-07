@@ -9,6 +9,10 @@ provider "aws" {
   }
 }
 
+provider "awscc" {
+  region = var.aws_region
+}
+
 # Required for CloudFront-scoped AWS WAFv2 Web ACLs
 provider "aws" {
   alias  = "us-east_1"

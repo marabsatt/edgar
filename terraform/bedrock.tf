@@ -86,14 +86,21 @@ resource "aws_bedrockagent_data_source" "s3_filings" {
 
   vector_ingestion_configuration {
     chunking_configuration {
-      chunking_strategy = "FIXED_SIZE"
-      fixed_size_chunking_configuration {
-        max_tokens         = 512
-        overlap_percentage = 20
+      chunking_strategy = "HIERARCHICAL"
+
+      hierarchical_chunking_configuration {
+        overlap_tokens = 60
+
+        level_configuration {
+          max_tokens = 1500 # Parent chunk returned to the Bedrock Agent
+        }
+
+        level_configuration {
+          max_tokens = 300  # Child chunk indexed for semantic search
+        }
       }
     }
   }
-}
 
 # 3. Bedrock Agent (Guardrails + Session Memory + KB + OpenAPI Action Group)
 

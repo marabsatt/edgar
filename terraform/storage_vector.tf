@@ -124,8 +124,12 @@ resource "aws_opensearchserverless_collection" "vectors" {
 
 # OpenSearch Vector Index (1024 dims for Titan Embed Text v2)
 provider "opensearch" {
-  url         = aws_opensearchserverless_collection.vectors.collection_endpoint
-  healthcheck = false
+  url                   = aws_opensearchserverless_collection.vectors.collection_endpoint
+  aws_region            = var.aws_region
+  aws_signature_service = "aoss"
+  sign_aws_requests     = true
+  opensearch_version    = "2.0.0"
+  healthcheck           = false
 }
 
 resource "opensearch_index" "sec_filings" {

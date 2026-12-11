@@ -17,10 +17,18 @@ def publish(
     parser = argparse.ArgumentParser(
         description=f"Build and publish the {repository_suffix} image.",
     )
-    parser.add_argument("--project-name", default="edgar-se-rag")
+    parser.add_argument(
+        "--project-name",
+        default=os.getenv("TF_VAR_project_name") or "edgar-se-rag",
+    )
     parser.add_argument(
         "--region",
-        default=os.getenv("AWS_REGION") or os.getenv("AWS_DEFAULT_REGION") or "us-east-1",
+        default=(
+            os.getenv("TF_VAR_aws_region")
+            or os.getenv("AWS_REGION")
+            or os.getenv("AWS_DEFAULT_REGION")
+            or "us-east-1"
+        ),
     )
     parser.add_argument("--profile", help="Use a named AWS CLI profile for local runs.")
     parser.add_argument(

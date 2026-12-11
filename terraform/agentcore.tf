@@ -1,8 +1,3 @@
-data "aws_ecr_image" "agentcore" {
-  repository_name = aws_ecr_repository.agentcore.name
-  image_tag       = var.agentcore_image_tag
-}
-
 resource "awscc_bedrockagentcore_runtime" "edgar_assistant" {
   agent_runtime_name     = replace("${var.project_name}-agent", "-", "_")
   description            = "EDGAR SEC filing research agent"
@@ -11,7 +6,7 @@ resource "awscc_bedrockagentcore_runtime" "edgar_assistant" {
 
   agent_runtime_artifact = {
     container_configuration = {
-      container_uri = "${aws_ecr_repository.agentcore.repository_url}:${data.aws_ecr_image.agentcore.image_tag}"
+      container_uri = "${aws_ecr_repository.agentcore.repository_url}:${var.agentcore_image_tag}"
     }
   }
 
@@ -29,6 +24,7 @@ resource "awscc_bedrockagentcore_runtime" "edgar_assistant" {
     GUARDRAIL_ID          = aws_bedrock_guardrail.sec_guardrail.guardrail_id
     GUARDRAIL_VERSION     = aws_bedrock_guardrail_version.sec_guardrail_v1.version
     SEC_TOOL_FUNCTION_ARN = aws_lambda_function.sec_tool.arn
+    RESEARCH_JOBS_TABLE   = aws_dynamodb_table.research_jobs.name
   }
 
   depends_on = [aws_iam_role_policy.bedrock_agent_access]

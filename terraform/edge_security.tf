@@ -80,14 +80,21 @@ locals {
 }
 
 
-# CloudFront Distribution (Response Streaming Enabled via CachingDisabled)
+# CloudFront Distribution. The default behavior serves the static frontend;
+# /invoke* is routed to the streaming orchestrator Lambda Function URL.
 
 resource "aws_cloudfront_distribution" "edge" {
   enabled             = true
   comment             = "EDGAR SEC Filings RAG Streaming Edge"
   price_class         = "PriceClass_100"
   web_acl_id          = aws_wafv2_web_acl.cloudfront_waf.arn
-  default_root_object = ""
+  default_root_object = "index.html"
+
+  origin {
+    domain_name              = aws_s3_bucket.frontend.bucket_regional_domain_name
+    origin_id                = "FrontendS3Origin"
+    origin_access_control_id = aws_cloudfront_origin_access_control.frontend_oac.id
+  }
 
   origin {
     domain_name              = local.lambda_url_domain
@@ -104,13 +111,35 @@ resource "aws_cloudfront_distribution" "edge" {
   }
 
   default_cache_behavior {
+    target_origin_id       = "FrontendS3Origin"
+    viewer_protocol_policy = "redirect-to-https"
+    allowed_methods        = ["GET", "HEAD", "OPTIONS"]
+    cached_methods         = ["GET", "HEAD"]
+
+    # CachingDisabled keeps a fresh UI available immediately after a Terraform
+    # apply uploads changed frontend assets.
+    cache_policy_id = "4135ea2d-6df8-44a3-9df3-4b5a84be39ad"
+  }
+
+  ordered_cache_behavior {
+    path_pattern           = "/invoke*"
     target_origin_id       = "OrchestratorLambdaOrigin"
     viewer_protocol_policy = "redirect-to-https"
     allowed_methods        = ["DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT"]
     cached_methods         = ["GET", "HEAD"]
 
-    # AWS Managed Policies: CachingDisabled (4135ea2d-6df8-44a3-9df3-4b5a84be39ad)
-    # and AllViewerExceptHostHeader (b689b0a8-53d0-40ab-baf2-68738e2966ac)
+    # CachingDisabled and AllViewerExceptHostHeader are AWS managed policies.
+    # The latter preserves x-amz-content-sha256 for Lambda URL POST validation.
+    cache_policy_id          = "4135ea2d-6df8-44a3-9df3-4b5a84be39ad"
+    origin_request_policy_id = "b689b0a8-53d0-40ab-baf2-68738e2966ac"
+  }
+
+  ordered_cache_behavior {
+    path_pattern             = "/jobs*"
+    target_origin_id         = "OrchestratorLambdaOrigin"
+    viewer_protocol_policy   = "redirect-to-https"
+    allowed_methods          = ["GET", "HEAD", "OPTIONS"]
+    cached_methods           = ["GET", "HEAD"]
     cache_policy_id          = "4135ea2d-6df8-44a3-9df3-4b5a84be39ad"
     origin_request_policy_id = "b689b0a8-53d0-40ab-baf2-68738e2966ac"
   }

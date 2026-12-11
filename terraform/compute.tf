@@ -42,8 +42,9 @@ resource "aws_lambda_function" "ingest_trigger" {
 
   environment {
     variables = {
-      KNOWLEDGE_BASE_ID = aws_bedrockagent_knowledge_base.sec_filings.id
-      DATA_SOURCE_ID    = aws_bedrockagent_data_source.s3_filings.data_source_id
+      KNOWLEDGE_BASE_ID   = aws_bedrockagent_knowledge_base.sec_filings.id
+      DATA_SOURCE_ID      = aws_bedrockagent_data_source.s3_filings.data_source_id
+      RESEARCH_JOBS_TABLE = aws_dynamodb_table.research_jobs.name
     }
   }
 
@@ -74,16 +75,11 @@ resource "aws_s3_bucket_notification" "raw_filings_trigger" {
 
 # Orchestrator Lambda (Docker Image + Response Streaming Function URL)
 
-data "aws_ecr_image" "orchestrator" {
-  repository_name = aws_ecr_repository.orchestrator.name
-  image_tag       = var.orchestrator_image_tag
-}
-
 resource "aws_lambda_function" "orchestrator" {
   function_name = "${var.project_name}-orchestrator"
   role          = aws_iam_role.orchestrator_lambda.arn
   package_type  = "Image"
-  image_uri     = "${aws_ecr_repository.orchestrator.repository_url}:${data.aws_ecr_image.orchestrator.image_tag}"
+  image_uri     = "${aws_ecr_repository.orchestrator.repository_url}:${var.orchestrator_image_tag}"
   architectures = [var.lambda_architecture]
   timeout       = 170
   memory_size   = 512
@@ -92,6 +88,9 @@ resource "aws_lambda_function" "orchestrator" {
     variables = {
       AGENTCORE_RUNTIME_ARN      = awscc_bedrockagentcore_runtime.edgar_assistant.agent_runtime_arn
       AGENTCORE_SESSION_REVISION = "${var.agentcore_image_tag}-${aws_bedrock_guardrail_version.sec_guardrail_v1.version}"
+      DATA_SOURCE_ID             = aws_bedrockagent_data_source.s3_filings.data_source_id
+      KNOWLEDGE_BASE_ID          = aws_bedrockagent_knowledge_base.sec_filings.id
+      RESEARCH_JOBS_TABLE        = aws_dynamodb_table.research_jobs.name
     }
   }
 

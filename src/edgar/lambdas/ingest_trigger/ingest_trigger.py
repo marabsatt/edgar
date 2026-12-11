@@ -1,11 +1,15 @@
 import os
+import time
 import urllib.parse
 import boto3
 from botocore.exceptions import ClientError
+from boto3.dynamodb.conditions import Key
 
 bedrock_agent = boto3.client("bedrock-agent")
 KNOWLEDGE_BASE_ID = os.environ.get("KNOWLEDGE_BASE_ID")
 DATA_SOURCE_ID = os.environ.get("DATA_SOURCE_ID")
+RESEARCH_JOBS_TABLE = os.environ.get("RESEARCH_JOBS_TABLE")
+dynamodb = boto3.resource("dynamodb")
 
 
 def lambda_handler(event, context):
@@ -22,6 +26,21 @@ def lambda_handler(event, context):
         object_key = urllib.parse.unquote_plus(record["s3"]["object"]["key"])
         print(f"Detected {record['eventName']} for s3://{bucket_name}/{object_key}")
 
+        if RESEARCH_JOBS_TABLE:
+            table = dynamodb.Table(RESEARCH_JOBS_TABLE)
+            matches = table.query(
+                IndexName="filingKey-index",
+                KeyConditionExpression=Key("filingKey").eq(object_key),
+                Limit=1,
+            ).get("Items", [])
+            for job in matches:
+                table.update_item(
+                    Key={"jobId": job["jobId"]},
+                    UpdateExpression="SET #status = :status, updatedAt = :updatedAt",
+                    ExpressionAttributeNames={"#status": "status"},
+                    ExpressionAttributeValues={":status": "INGESTION_STARTING", ":updatedAt": int(time.time())},
+                )
+
     try:
         response = bedrock_agent.start_ingestion_job(
             knowledgeBaseId=KNOWLEDGE_BASE_ID,
@@ -30,6 +49,27 @@ def lambda_handler(event, context):
         )
         job = response["ingestionJob"]
         print(f"Started ingestion job: {job['ingestionJobId']} | Status: {job['status']}")
+
+        if RESEARCH_JOBS_TABLE:
+            table = dynamodb.Table(RESEARCH_JOBS_TABLE)
+            for record in records:
+                object_key = urllib.parse.unquote_plus(record["s3"]["object"]["key"])
+                matches = table.query(
+                    IndexName="filingKey-index",
+                    KeyConditionExpression=Key("filingKey").eq(object_key),
+                    Limit=1,
+                ).get("Items", [])
+                for research_job in matches:
+                    table.update_item(
+                        Key={"jobId": research_job["jobId"]},
+                        UpdateExpression="SET #status = :status, ingestionJobId = :ingestionJobId, updatedAt = :updatedAt",
+                        ExpressionAttributeNames={"#status": "status"},
+                        ExpressionAttributeValues={
+                            ":status": "INDEXING",
+                            ":ingestionJobId": job["ingestionJobId"],
+                            ":updatedAt": int(time.time()),
+                        },
+                    )
 
         return {
             "statusCode": 200,

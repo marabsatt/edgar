@@ -4,6 +4,8 @@ import json
 import logging
 import os
 import re
+import time
+import uuid
 from collections import OrderedDict
 from collections.abc import Iterator
 from threading import Lock
@@ -49,6 +51,45 @@ FETCH_TOOL = {
 class Invocation(BaseModel):
     prompt: str = Field(min_length=1)
     endSession: bool = False
+
+
+def jobs_table():
+    table_name = os.environ.get("RESEARCH_JOBS_TABLE")
+    return boto3.resource("dynamodb").Table(table_name) if table_name else None
+
+
+def create_indexing_job(ticker: str, prompt: str, session_id: str) -> str:
+    """Create a durable job before uploading so the S3 event cannot race us."""
+    job_id = f"job-{uuid.uuid4().hex}"
+    table = jobs_table()
+    if table:
+        table.put_item(Item={
+            "jobId": job_id,
+            "ticker": ticker,
+            "filingKey": f"filings/{ticker}/{ticker}_10K.pdf",
+            "sessionId": session_id,
+            "prompt": prompt,
+            "status": "ARCHIVING",
+            "createdAt": int(time.time()),
+            "updatedAt": int(time.time()),
+            "expiresAt": int(time.time()) + 86400,
+        })
+    return job_id
+
+
+def update_job(job_id: str, **values) -> None:
+    table = jobs_table()
+    if not table:
+        return
+    values["updatedAt"] = int(time.time())
+    names = {f"#{key}": key for key in values}
+    placeholders = {f":{key}": value for key, value in values.items()}
+    table.update_item(
+        Key={"jobId": job_id},
+        UpdateExpression="SET " + ", ".join(f"{name} = :{key}" for name, key in zip(names, values)),
+        ExpressionAttributeNames=names,
+        ExpressionAttributeValues=placeholders,
+    )
 
 
 def message(role: str, text: str) -> dict:
@@ -102,7 +143,7 @@ def retrieve(client, query: str, ticker: str | None = None, focus_query: str = "
     return sources[:3]
 
 
-def fetch_filing(client, ticker: str) -> str | None:
+def fetch_filing(client, ticker: str) -> dict | None:
     if not re.fullmatch(r"[A-Z0-9][A-Z0-9.-]{0,14}", ticker):
         return None
     response = client.invoke(
@@ -120,9 +161,13 @@ def fetch_filing(client, ticker: str) -> str | None:
     sections = filing.get("sections") or {}
     if not sections:
         return None
-    return f"Source: {filing['filing_url']}\n" + "\n\n".join(
-        f"{item}\n{text}" for item, text in sections.items()
-    )
+    return {
+        "text": f"Source: {filing['filing_url']}\n" + "\n\n".join(
+            f"{item}\n{text}" for item, text in sections.items()
+        ),
+        "filingUrl": filing["filing_url"],
+        "filingKey": filing.get("s3_key") or filing.get("pdf", {}).get("key") or f"filings/{ticker}/{ticker}_10K.pdf",
+    }
 
 
 def stream_answer(request: Invocation, session_id: str) -> Iterator[str]:
@@ -172,22 +217,23 @@ def stream_answer(request: Invocation, session_id: str) -> Iterator[str]:
                 if tool and tool["name"] == "fetch_sec_filing":
                     ticker = tool["input"].get("ticker")
                     if isinstance(ticker, str):
+                        ticker = ticker.strip().upper()
+                        job_id = create_indexing_job(ticker, request.prompt, session_id)
                         filing = fetch_filing(
                             aws.client("lambda", config=Config(read_timeout=100)),
-                            ticker.strip().upper(),
+                            ticker,
                         )
                         if filing:
-                            source_url = filing.split("\n", 1)[0].removeprefix("Source: ")
+                            update_job(job_id, status="INDEXING", filingUrl=filing["filingUrl"], filingKey=filing["filingKey"])
                             notice = (
-                                f"The latest {ticker.strip().upper()} 10-K was archived and is "
-                                "being indexed. Please ask again shortly. "
-                                f"Source: {source_url}"
+                                f"The latest {ticker} 10-K was archived. Indexing SEC evidence now. "
+                                "I’ll continue this research automatically when it is ready. "
+                                f"Source: {filing['filingUrl']}"
                             )
-                            history.extend([message("user", request.prompt), message("assistant", notice)])
-                            del history[:-MAX_HISTORY_MESSAGES]
-                            yield event(text=notice)
+                            yield event(text=notice, jobId=job_id, status="INDEXING")
                             yield event(done=True)
                             return
+                        update_job(job_id, status="FAILED", error=f"No filing found for {ticker}")
                     break
 
             grounding_source = "\n\n".join(sources)[:95_000]

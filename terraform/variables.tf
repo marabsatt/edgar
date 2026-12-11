@@ -1,7 +1,7 @@
 variable "project_name" {
   description = "Prefix for all provisioned AWS resources"
   type        = string
-  default     = "edgar-se-rag"
+  default     = "edgar-sec-rag"
 }
 
 variable "aws_region" {

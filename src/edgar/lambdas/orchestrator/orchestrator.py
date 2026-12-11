@@ -3,6 +3,7 @@ import json
 import logging
 import os
 import re
+import time
 import uuid
 from collections.abc import Iterator
 from functools import lru_cache
@@ -11,7 +12,8 @@ from typing import Annotated
 import boto3
 from botocore.exceptions import BotoCoreError, ClientError
 from botocore.config import Config
-from fastapi import FastAPI, Header, HTTPException, status
+from fastapi import FastAPI, Header, HTTPException, Path, status
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -20,6 +22,24 @@ LOGGER = logging.getLogger(__name__)
 SESSION_ID_PATTERN = re.compile(r"^[0-9A-Za-z._:-]{2,100}$")
 
 app = FastAPI(title="EDGAR AgentCore Orchestrator")
+
+# CloudFront hosts the browser client separately from this Lambda Function URL.
+# Keep the origin configurable for production, while allowing local development
+# when FRONTEND_ORIGIN is not supplied.
+frontend_origin = os.environ.get("FRONTEND_ORIGIN", "*")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[frontend_origin] if frontend_origin != "*" else ["*"],
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type", "X-Amz-Content-Sha256", "X-Session-Id"],
+    expose_headers=["X-Session-Id"],
+)
+
+
+def jobs_table():
+    table_name = os.environ.get("RESEARCH_JOBS_TABLE")
+    return boto3.resource("dynamodb").Table(table_name) if table_name else None
 
 
 class PromptRequest(BaseModel):
@@ -93,25 +113,22 @@ def runtime_session_id(session_id: str) -> str:
 
 
 def iter_completion_chunks(completion) -> Iterator[str]:
-    """Unwrap the runtime's JSON SSE frames into the public plain-text stream."""
+    """Forward AgentCore SSE frames so the browser can observe job state."""
     try:
         for line in completion.iter_lines(chunk_size=1):
             if not line.startswith(b"data:"):
                 continue
             event = json.loads(line[5:])
-            if event.get("done"):
-                return
             if "error" in event:
                 LOGGER.error("AgentCore failed during generation: %s", event["error"])
-                yield "Research request failed. Please try again."
+            yield f"data: {json.dumps(event)}\n\n"
+            if event.get("done"):
                 return
-            if "text" in event:
-                yield event["text"]
         LOGGER.error("AgentCore response ended before completion")
-        yield "Research stream ended unexpectedly. Please try again."
+        yield 'data: {"error":"Research stream ended unexpectedly."}\n\n'
     except Exception:
         LOGGER.exception("Unable to read AgentCore response stream")
-        yield "Research stream ended unexpectedly. Please try again."
+        yield 'data: {"error":"Research stream ended unexpectedly."}\n\n'
     finally:
         completion.close()
 
@@ -167,13 +184,58 @@ def invoke_agent(
 
     return StreamingResponse(
         iter_completion_chunks(completion),
-        media_type="text/plain; charset=utf-8",
+        media_type="text/event-stream",
         headers={
             "X-Session-Id": session_id,
             "Access-Control-Expose-Headers": "X-Session-Id",
             "Cache-Control": "no-cache, no-transform",
         },
     )
+
+
+@app.get("/jobs/{job_id}")
+def get_job(job_id: str = Path(min_length=6, max_length=80, pattern=r"^job-[0-9a-f]+$")) -> dict:
+    """Return indexing state and refresh it from Bedrock when a job has started."""
+    table = jobs_table()
+    if table is None:
+        raise HTTPException(status_code=503, detail="Research job tracking is not configured")
+    item = table.get_item(Key={"jobId": job_id}).get("Item")
+    if not item:
+        raise HTTPException(status_code=404, detail="Research job not found")
+
+    ingestion_job_id = item.get("ingestionJobId")
+    if ingestion_job_id and item.get("status") not in {"COMPLETE", "FAILED"}:
+        try:
+            ingestion = boto3.client("bedrock-agent").get_ingestion_job(
+                knowledgeBaseId=os.environ["KNOWLEDGE_BASE_ID"],
+                dataSourceId=os.environ["DATA_SOURCE_ID"],
+                ingestionJobId=ingestion_job_id,
+            )["ingestionJob"]
+            status_value = ingestion.get("status", item.get("status"))
+            if status_value == "COMPLETE":
+                status_value = "COMPLETE"
+            elif status_value in {"FAILED", "STOPPED"}:
+                status_value = "FAILED"
+            else:
+                status_value = "INDEXING"
+            if status_value != item.get("status"):
+                table.update_item(
+                    Key={"jobId": job_id},
+                    UpdateExpression="SET #status = :status, updatedAt = :updatedAt",
+                    ExpressionAttributeNames={"#status": "status"},
+                    ExpressionAttributeValues={":status": status_value, ":updatedAt": int(time.time())},
+                )
+                item["status"] = status_value
+        except (BotoCoreError, ClientError):
+            LOGGER.exception("Unable to refresh ingestion status for %s", job_id)
+
+    return {
+        "jobId": item["jobId"],
+        "ticker": item.get("ticker"),
+        "status": item.get("status", "INDEXING"),
+        "filingUrl": item.get("filingUrl"),
+        "error": item.get("error"),
+    }
 
 
 if __name__ == "__main__":

@@ -131,13 +131,32 @@ resource "aws_iam_role_policy" "bedrock_agent_access" {
         Resource = [aws_lambda_function.sec_tool.arn]
       },
       {
+        Sid    = "ECRImageAccess"
+        Effect = "Allow"
+        Action = [
+          "ecr:BatchCheckLayerAvailability",
+          "ecr:BatchGetImage",
+          "ecr:GetDownloadUrlForLayer",
+        ]
+        # AgentCore validates and pulls the image through the execution role.
+        # Use the documented repository scope so validation is not rejected
+        # before the runtime resource is created.
+        Resource = "arn:aws:ecr:${var.aws_region}:${data.aws_caller_identity.current.account_id}:repository/*"
+      },
+      {
+        Sid      = "ECRTokenAccess"
         Effect   = "Allow"
-        Action   = ["ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer"]
-        Resource = [aws_ecr_repository.agentcore.arn]
+        Action   = ["ecr:GetAuthorizationToken"]
+        Resource = "*"
       },
       {
         Effect   = "Allow"
-        Action   = ["ecr:GetAuthorizationToken", "logs:DescribeLogGroups"]
+        Action   = ["dynamodb:PutItem", "dynamodb:UpdateItem"]
+        Resource = aws_dynamodb_table.research_jobs.arn
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["logs:DescribeLogGroups"]
         Resource = "*"
       },
       {
@@ -213,6 +232,11 @@ resource "aws_iam_role_policy" "ingest_lambda_policy" {
         Effect   = "Allow"
         Action   = ["bedrock:StartIngestionJob"]
         Resource = [aws_bedrockagent_knowledge_base.sec_filings.arn]
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["dynamodb:Query", "dynamodb:UpdateItem"]
+        Resource = [aws_dynamodb_table.research_jobs.arn, "${aws_dynamodb_table.research_jobs.arn}/index/*"]
       }
     ]
   })
@@ -244,6 +268,16 @@ resource "aws_iam_role_policy" "orchestrator_lambda_policy" {
           awscc_bedrockagentcore_runtime.edgar_assistant.agent_runtime_arn,
           "${awscc_bedrockagentcore_runtime.edgar_assistant.agent_runtime_arn}/runtime-endpoint/DEFAULT",
         ]
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["dynamodb:GetItem", "dynamodb:UpdateItem"]
+        Resource = aws_dynamodb_table.research_jobs.arn
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["bedrock:GetIngestionJob"]
+        Resource = "*"
       }
     ]
   })

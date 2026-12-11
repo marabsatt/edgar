@@ -1,15 +1,26 @@
 import json
 import logging
 import os
+
 import boto3
 from dotenv import load_dotenv
 
 load_dotenv()
 
 if __package__:
-    from .sec_tool import extract_sections, fetch_filing_html, get_latest_ten_k_url, url_to_pdf
+    from .sec_tool import (
+        extract_sections,
+        fetch_filing_html,
+        get_latest_ten_k_url,
+        url_to_pdf,
+    )
 else:
-    from sec_tool import extract_sections, fetch_filing_html, get_latest_ten_k_url, url_to_pdf
+    from sec_tool import (
+        extract_sections,
+        fetch_filing_html,
+        get_latest_ten_k_url,
+        url_to_pdf,
+    )
 
 LOGGER = logging.getLogger(__name__)
 s3_client = boto3.client("s3")

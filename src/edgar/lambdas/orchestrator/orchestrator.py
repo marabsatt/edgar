@@ -10,13 +10,12 @@ from functools import lru_cache
 from typing import Annotated
 
 import boto3
-from botocore.exceptions import BotoCoreError, ClientError
 from botocore.config import Config
+from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import FastAPI, Header, HTTPException, Path, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-
 
 LOGGER = logging.getLogger(__name__)
 SESSION_ID_PATTERN = re.compile(r"^[0-9A-Za-z._:-]{2,100}$")

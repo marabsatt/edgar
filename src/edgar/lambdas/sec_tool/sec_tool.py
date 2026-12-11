@@ -7,7 +7,6 @@ import requests
 from bs4 import BeautifulSoup
 from playwright.sync_api import sync_playwright
 
-
 SEC_USER_AGENT = "SecResearchAssistant mitchelrabsatt@gmail.com"
 SEC_HEADERS = {"User-Agent": SEC_USER_AGENT}
 SEC_TICKERS_URL = "https://www.sec.gov/files/company_tickers.json"

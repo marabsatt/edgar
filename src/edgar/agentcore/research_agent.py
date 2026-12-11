@@ -16,7 +16,6 @@ from fastapi import FastAPI, Header
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-
 app = FastAPI()
 logger = logging.getLogger(__name__)
 session_lock = Lock()

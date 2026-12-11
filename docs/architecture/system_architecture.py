@@ -1,14 +1,15 @@
 from pathlib import Path
+
 from diagrams import Cluster, Diagram, Edge
-from diagrams.aws.general import User, Client, General
-from diagrams.aws.network import CloudFront
-from diagrams.aws.compute import Lambda
-from diagrams.aws.security import WAF, IAM
-from diagrams.aws.ml import Bedrock
-from diagrams.aws.storage import S3
 from diagrams.aws.analytics import AmazonOpensearchService
-from diagrams.aws.management import Cloudwatch
+from diagrams.aws.compute import Lambda
+from diagrams.aws.general import Client, General, User
 from diagrams.aws.integration import Eventbridge
+from diagrams.aws.management import Cloudwatch
+from diagrams.aws.ml import Bedrock
+from diagrams.aws.network import CloudFront
+from diagrams.aws.security import IAM, WAF
+from diagrams.aws.storage import S3
 
 OUTPUT = Path(__file__).resolve().with_name("system_architecture")
 GRAPH = {

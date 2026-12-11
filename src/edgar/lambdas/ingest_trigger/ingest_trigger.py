@@ -1,9 +1,10 @@
 import os
 import time
 import urllib.parse
+
 import boto3
-from botocore.exceptions import ClientError
 from boto3.dynamodb.conditions import Key
+from botocore.exceptions import ClientError
 
 bedrock_agent = boto3.client("bedrock-agent")
 KNOWLEDGE_BASE_ID = os.environ.get("KNOWLEDGE_BASE_ID")
